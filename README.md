@@ -78,6 +78,7 @@ node sampler ──(one JSON line per second)──▶ sysglow state ──▶ r
 ```
 
 - `hooks/sampler.ts`: the Node script, started once per session. It runs `nvidia-smi` as a one-shot query each tick (about 80 ms), so no long-lived helper process can outlive Claude Code.
+- `node` and `nvidia-smi` are always run by absolute path, found in the driver's folders or in absolute `PATH` entries, and the sampler runs inside the plugin's own folder. A `node.exe` or `nvidia-smi.exe` planted in a project you open is never run.
 - `hooks/frame.ts`: pure layout, turning one sample plus history into colored runs that fit the width.
 - `hooks/faces.ts`: the kaomoji shelves, the flipbook timing, and terminal cell widths for wide characters.
 - `hooks/register.tsx`: wires it together. It starts the sampler on `session.start` and draws the row on `ui.render` for `AbovePrompt`.

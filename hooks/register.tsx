@@ -24,11 +24,33 @@ const record = (v: Vitals, s: Sample): Vitals => ({
   gpu: s.gpu ? push(v.gpu, s.gpu.util) : v.gpu,
 })
 
+// Absolute path to node, from absolute PATH entries only. A bare 'node' would
+// let Windows run a node.exe planted in whatever folder Claude Code was opened in.
+const findNode = async ($: EngineInterface): Promise<string | null> => {
+  const isWindows = (await $.session.machine()).sysname === 'Windows_NT'
+  const path = (await $.env.get('PATH')) ?? (await $.env.get('Path')) ?? ''
+  const isAbsolute = (dir: string) => (isWindows ? /^[A-Za-z]:[\\/]/.test(dir) : dir.startsWith('/'))
+  const dirs = path.split(isWindows ? ';' : ':').filter(isAbsolute)
+  for (const dir of dirs) {
+    const candidate = `${dir.replace(/[\\/]+$/, '')}${isWindows ? '\\node.exe' : '/node'}`
+    const found = await $.fs.stat(candidate).catch(() => null)
+    if (found?.kind === 'file') return candidate
+  }
+  return null
+}
+
 // One node child for the module's life; if it dies, try again in 5 s.
 const sample = async ($: EngineInterface) => {
   let pending = ''
   try {
-    for await (const chunk of $.process.spawn({ argv: ['node', '-e', SAMPLER] })) {
+    const node = await findNode($)
+    if (!node) {
+      $.ui.log('sysglow: no node on PATH', { to: 'debug' })
+      return
+    }
+    // Run inside the plugin's own folder, never the project the session opened.
+    const { CLAUDE_PLUGIN_ROOT: cwd } = await $.process.hookEnv()
+    for await (const chunk of $.process.spawn({ argv: [node, '-e', SAMPLER], cwd })) {
       if (!('text' in chunk) || chunk.stream !== 'stdout') continue
       pending += chunk.text
       const lines = pending.split('\n')

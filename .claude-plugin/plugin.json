@@ -1,6 +1,6 @@
 {
   "name": "sysglow",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A cozy live CPU, RAM and GPU band above the Claude Code prompt, with animated kaomoji",
   "author": { "name": "Cook1eCh1pz" },
   "homepage": "https://github.com/Cook1eCh1pz/sysglow",

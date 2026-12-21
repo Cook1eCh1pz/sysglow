@@ -1,3 +1,4 @@
+import type { On, SessionMachine } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Vitals } from '../types'
@@ -15,6 +16,18 @@ const BAND = {
     view: {},
   },
 } as const
+
+// The host the sampler is started on: PATH as given, plugin at /plugin.
+const host = (on: On, path = '/usr/bin:.') => {
+  mock.env(on, { PATH: path })
+  on('session.machine', () => ({ value: { sysname: 'Linux' } as SessionMachine }))
+  on('fs.stat', (_$, e) => ({
+    // Every candidate exists, a planted ./node too: only the absolute-path rule keeps it out.
+    value: { kind: /node(\.exe)?$/.test(e.path) ? 'file' : 'other', size: 1, mtimeMs: 0, isLink: false },
+  }))
+  on('ui.log', () => ({ value: undefined }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+}
 
 const VITALS: Vitals = {
   now: { cpu: 42, ramUsedGb: 11.6, ramTotalGb: 15.6, gpu: { util: 93, usedGb: 1.6, totalGb: 8, tempC: 59 } },
@@ -58,6 +71,7 @@ test('the band yields to a survey', async ($, on) => {
 
 test('samples streamed in split chunks reach the band, last line wins', async ($, on) => {
   mock.clock(on)
+  host(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('process.spawn', async function* (_$, _e, _next) {
     yield { stream: 'stdout', text: '{"cpu":5,"ramUsedGb":8,"ramTotalGb":16,"gpu":null}\n{"cpu":7' }
@@ -76,6 +90,7 @@ test('samples streamed in split chunks reach the band, last line wins', async ($
 
 test('the face plays its flipbook as the clock ticks', async ($, on) => {
   const clock = mock.clock(on)
+  host(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('process.spawn', async function* (_$, _e, _next) {
     yield { stream: 'stdout', text: '{"cpu":3,"ramUsedGb":8,"ramTotalGb":16,"gpu":null}\n' }
@@ -91,4 +106,33 @@ test('the face plays its flipbook as the clock ticks', async ($, on) => {
     await clock.advance(500)
   }
   expect(seen.size).toBeGreaterThan(1)
+})
+
+test('the sampler runs node by absolute path, inside the plugin folder', async ($, on) => {
+  const clock = mock.clock(on)
+  host(on)
+  const started: { argv: readonly string[]; cwd?: string }[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.spawn', async function* (_$, e, _next) {
+    started.push({ argv: e.argv, cwd: e.cwd })
+    return { value: { code: 0, signal: null } }
+  })
+  await $.session.start({ cwd: '/some/repo', surface: 'terminal', isInteractive: true })
+  await clock.advance(0)
+  expect(started[0]?.argv[0]).toBe('/usr/bin/node')
+  expect(started[0]?.cwd).toBe('/plugin')
+})
+
+test('a node found only through a relative PATH entry is never run', async ($, on) => {
+  const clock = mock.clock(on)
+  host(on, '.:bin')
+  const started: string[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.spawn', async function* (_$, e, _next) {
+    started.push(e.argv[0] ?? '')
+    return { value: { code: 0, signal: null } }
+  })
+  await $.session.start({ cwd: '/some/repo', surface: 'terminal', isInteractive: true })
+  await clock.advance(0)
+  expect(started).toEqual([])
 })

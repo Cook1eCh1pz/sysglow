@@ -1,22 +1,40 @@
 // Runs as `node -e SAMPLER`: prints one JSON Sample per second on stdout.
 // GPU comes from a one-shot nvidia-smi per tick (about 80 ms), so no
 // long-lived grandchild can outlive this process. No NVIDIA GPU: gpu is null.
+// nvidia-smi is run by absolute path only, found in the driver's own folders or
+// absolute PATH entries, so a copy planted in the working folder is never run.
 export const SAMPLER = String.raw`
 const os = require('os')
+const fs = require('fs')
+const path = require('path')
 const { execFile } = require('child_process')
+
+const findNvidiaSmi = () => {
+  const isWindows = process.platform === 'win32'
+  const name = isWindows ? 'nvidia-smi.exe' : 'nvidia-smi'
+  const known = isWindows
+    ? [
+        path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name),
+        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'NVIDIA Corporation', 'NVSMI', name),
+      ]
+    : []
+  const onPath = (process.env.PATH || '').split(path.delimiter).filter(d => path.isAbsolute(d)).map(d => path.join(d, name))
+  return [...known, ...onPath].find(p => { try { return fs.statSync(p).isFile() } catch { return false } }) || null
+}
+const NVIDIA_SMI = findNvidiaSmi()
 const GB = 1024 ** 3
 let prev = os.cpus().map(c => c.times)
 let gpu = null
 let gpuBusy = false
-let hasNvidia = true
+let hasNvidia = NVIDIA_SMI !== null
 let misses = 0
 
 const pollGpu = () => {
   if (!hasNvidia || gpuBusy) return
   gpuBusy = true
-  execFile('nvidia-smi',
+  execFile(NVIDIA_SMI,
     ['--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits'],
-    { timeout: 2000, windowsHide: true },
+    { timeout: 2000, windowsHide: true, cwd: os.tmpdir() },
     (err, out) => {
       gpuBusy = false
       // Keep the last reading through a hiccup so the row does not jump.
