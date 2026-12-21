@@ -1,0 +1,16 @@
+{
+  "name": "sysglow",
+  "owner": {
+    "name": "Cook1eCh1pz"
+  },
+  "metadata": {
+    "description": "sysglow: a live CPU, RAM and GPU band for Claude Code"
+  },
+  "plugins": [
+    {
+      "name": "sysglow",
+      "source": "./",
+      "description": "A cozy live CPU, RAM and GPU band above the Claude Code prompt, with animated kaomoji"
+    }
+  ]
+}
